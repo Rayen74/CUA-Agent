@@ -1,0 +1,5 @@
+# Git ignore rules for Python, virtual environments, secrets (.env), and experiment artifacts.
+__pycache__/
+*.py[cod]
+.venv/
+.env
