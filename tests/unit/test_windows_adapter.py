@@ -9,10 +9,15 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pyautogui
 import pytest
 from PIL import Image
 
-from cua.platforms.base import DesktopAdapter, DesktopAdapterError
+from cua.platforms.base import (
+    DesktopAdapter,
+    DesktopAdapterError,
+    EmergencyStopError,
+)
 from cua.platforms.windows.adapter import WindowsDesktopAdapter
 
 
@@ -79,7 +84,7 @@ class TestWindowsDesktopAdapterScreen:
 
 
 class TestWindowsDesktopAdapterMouse:
-    """Verify mouse operations and coordinate validation."""
+    """Verify mouse operations, coordinate validation, and fail-safe handling."""
 
     @patch("cua.platforms.windows.adapter.pyautogui.click")
     @patch("cua.platforms.windows.adapter.mss.mss")
@@ -129,7 +134,20 @@ class TestWindowsDesktopAdapterMouse:
         with pytest.raises(ValueError):
             adapter.click(x, y)  # type: ignore[arg-type]
 
-    @patch("cua.platforms.windows.adapter.pyautogui.click", side_effect=RuntimeError("failsafe"))
+    @patch(
+        "cua.platforms.windows.adapter.pyautogui.click",
+        side_effect=pyautogui.FailSafeException("corner triggered"),
+    )
+    @patch("cua.platforms.windows.adapter.mss.mss")
+    def test_failsafe_raises_emergency_stop_error(
+        self, mock_mss: MagicMock, _mock_click: MagicMock
+    ) -> None:
+        mock_mss.return_value = _make_fake_mss(1920, 1080)
+        adapter = WindowsDesktopAdapter()
+        with pytest.raises(EmergencyStopError, match="Emergency fail-safe"):
+            adapter.click(10, 10)
+
+    @patch("cua.platforms.windows.adapter.pyautogui.click", side_effect=RuntimeError("io error"))
     @patch("cua.platforms.windows.adapter.mss.mss")
     def test_mouse_error_wrapped_in_adapter_error(
         self, mock_mss: MagicMock, _mock_click: MagicMock
@@ -178,28 +196,47 @@ class TestWindowsDesktopAdapterKeyboard:
 
 
 class TestWindowsDesktopAdapterScroll:
-    """Verify scroll direction and amount validation."""
+    """Verify scroll coordinates, direction, and amount validation."""
 
     @patch("cua.platforms.windows.adapter.pyautogui.scroll")
-    def test_scroll_up(self, mock_scroll: MagicMock) -> None:
+    @patch("cua.platforms.windows.adapter.mss.mss")
+    def test_scroll_up(self, mock_mss: MagicMock, mock_scroll: MagicMock) -> None:
+        mock_mss.return_value = _make_fake_mss(1920, 1080)
         adapter = WindowsDesktopAdapter()
-        adapter.scroll("up", 5)
-        mock_scroll.assert_called_once_with(5)
+        adapter.scroll(500, 500, "up", 5)
+        mock_scroll.assert_called_once_with(5, x=500, y=500)
 
     @patch("cua.platforms.windows.adapter.pyautogui.scroll")
-    def test_scroll_down(self, mock_scroll: MagicMock) -> None:
+    @patch("cua.platforms.windows.adapter.mss.mss")
+    def test_scroll_down(self, mock_mss: MagicMock, mock_scroll: MagicMock) -> None:
+        mock_mss.return_value = _make_fake_mss(1920, 1080)
         adapter = WindowsDesktopAdapter()
-        adapter.scroll("down", 3)
-        mock_scroll.assert_called_once_with(-3)
+        adapter.scroll(500, 500, "down", 3)
+        mock_scroll.assert_called_once_with(-3, x=500, y=500)
+
+    @patch("cua.platforms.windows.adapter.mss.mss")
+    def test_scroll_invalid_coordinates_raises_value_error(self, mock_mss: MagicMock) -> None:
+        mock_mss.return_value = _make_fake_mss(1920, 1080)
+        adapter = WindowsDesktopAdapter()
+        with pytest.raises(ValueError):
+            adapter.scroll(-10, 500, "up", 3)
 
     @pytest.mark.parametrize("direction", ["left", "right", "", "UP"])
-    def test_invalid_scroll_direction_raises_value_error(self, direction: str) -> None:
+    @patch("cua.platforms.windows.adapter.mss.mss")
+    def test_invalid_scroll_direction_raises_value_error(
+        self, mock_mss: MagicMock, direction: str
+    ) -> None:
+        mock_mss.return_value = _make_fake_mss(1920, 1080)
         adapter = WindowsDesktopAdapter()
         with pytest.raises(ValueError, match="Invalid scroll direction"):
-            adapter.scroll(direction, 3)  # type: ignore[arg-type]
+            adapter.scroll(500, 500, direction, 3)  # type: ignore[arg-type]
 
     @pytest.mark.parametrize("amount", [0, -1, True, 1.5])
-    def test_invalid_scroll_amount_raises_value_error(self, amount: object) -> None:
+    @patch("cua.platforms.windows.adapter.mss.mss")
+    def test_invalid_scroll_amount_raises_value_error(
+        self, mock_mss: MagicMock, amount: object
+    ) -> None:
+        mock_mss.return_value = _make_fake_mss(1920, 1080)
         adapter = WindowsDesktopAdapter()
         with pytest.raises(ValueError, match="positive integer"):
-            adapter.scroll("up", amount)  # type: ignore[arg-type]
+            adapter.scroll(500, 500, "up", amount)  # type: ignore[arg-type]
