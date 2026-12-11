@@ -23,6 +23,10 @@ class DesktopAdapterError(RuntimeError):
     """Raised when a desktop interaction or screen capture operation fails."""
 
 
+class EmergencyStopError(DesktopAdapterError):
+    """Raised when the user triggers the emergency fail-safe stop."""
+
+
 class DesktopAdapter(ABC):
     """OS-independent contract for screenshot-based desktop interaction.
 
@@ -130,14 +134,18 @@ class DesktopAdapter(ABC):
         """
 
     @abstractmethod
-    def scroll(self, direction: ScrollDirection, amount: int) -> None:
-        """Scroll vertically up or down.
+    def scroll(self, x: int, y: int, direction: ScrollDirection, amount: int) -> None:
+        """Scroll vertically up or down at the given screen coordinates.
 
         Args:
+            x: Horizontal pixel coordinate (0 <= x < screen width).
+            y: Vertical pixel coordinate (0 <= y < screen height).
             direction: ``"up"`` or ``"down"``.
             amount: Positive number of scroll steps/clicks.
 
         Raises:
-            ValueError: If ``direction`` is invalid or ``amount <= 0``.
+            ValueError: If coordinates are out of bounds, ``direction`` is invalid,
+                or ``amount <= 0``.
+            EmergencyStopError: If the emergency fail-safe is triggered.
             DesktopAdapterError: If the scroll operation fails.
         """
